@@ -659,6 +659,8 @@ func (cli *Client) decryptDM(ctx context.Context, child *waBinary.Node, from typ
 	cipher := session.NewCipher(builder, from.SignalAddress())
 	var plaintext []byte
 	var ciphertextHash [32]byte
+	var identityRetry bool
+	const identityFailure = "Sender identity changed: prekey recovery failed"
 	if isPreKey {
 		preKeyMsg, err := protocol.NewPreKeySignalMessageFromBytes(content, pbSerializer.PreKeySignalMessage, pbSerializer.SignalMessage)
 		if err != nil {
@@ -667,7 +669,8 @@ func (cli *Client) decryptDM(ctx context.Context, child *waBinary.Node, from typ
 		plaintext, ciphertextHash, err = cli.bufferedDecrypt(ctx, content, serverTS, func(decryptCtx context.Context) ([]byte, error) {
 			pt, innerErr := cipher.DecryptMessage(decryptCtx, preKeyMsg)
 			if cli.AutoTrustIdentity && errors.Is(innerErr, signalerror.ErrUntrustedIdentity) {
-				cli.Log.Warnf("Got %v error while trying to decrypt prekey message from %s, clearing stored identity and retrying", innerErr, from)
+				// Report the outcome only after the buffer transaction and padding check.
+				identityRetry = true
 				if innerErr = cli.clearUntrustedIdentity(decryptCtx, from); innerErr != nil {
 					innerErr = fmt.Errorf("failed to clear untrusted identity: %w", innerErr)
 					return nil, innerErr
@@ -677,6 +680,9 @@ func (cli *Client) decryptDM(ctx context.Context, child *waBinary.Node, from typ
 			return pt, innerErr
 		}, "prekey", from.String())
 		if err != nil {
+			if identityRetry {
+				cli.Log.Warnf(identityFailure)
+			}
 			return nil, nil, fmt.Errorf("failed to decrypt prekey message: %w", err)
 		}
 	} else {
@@ -694,7 +700,13 @@ func (cli *Client) decryptDM(ctx context.Context, child *waBinary.Node, from typ
 	var err error
 	plaintext, err = unpadMessage(plaintext, child.AttrGetter().Int("v"))
 	if err != nil {
+		if identityRetry {
+			cli.Log.Warnf(identityFailure)
+		}
 		return nil, nil, fmt.Errorf("failed to unpad message: %w", err)
+	}
+	if identityRetry {
+		cli.Log.Infof("Sender identity changed: prekey decryption succeeded on retry")
 	}
 	return plaintext, &ciphertextHash, nil
 }
