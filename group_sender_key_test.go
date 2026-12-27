@@ -1,0 +1,97 @@
+package whatsmeow
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"go.mau.fi/libsignal/groups"
+	"go.mau.fi/libsignal/protocol"
+	"go.mau.fi/libsignal/signalerror"
+
+	waBinary "go.mau.fi/whatsmeow/binary"
+	"go.mau.fi/whatsmeow/store"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+	waLog "go.mau.fi/whatsmeow/util/log"
+)
+
+type groupTestStore struct {
+	store.NoopStore
+	data []byte
+}
+
+func (s *groupTestStore) GetSenderKey(context.Context, string, string) ([]byte, error) {
+	return s.data, nil
+}
+
+func (s *groupTestStore) PutSenderKey(_ context.Context, _, _ string, data []byte) error {
+	s.data = data
+	return nil
+}
+
+func TestMissingGroupSenderKey(t *testing.T) {
+	ctx := t.Context()
+	chat := types.NewJID("123", types.GroupServer)
+	from := types.NewJID("678", types.HiddenUserServer)
+	name := protocol.NewSenderKeyName(chat.String(), from.SignalAddress())
+	sender := &store.Device{SenderKeys: &groupTestStore{}}
+	builder := groups.NewGroupSessionBuilder(sender, pbSerializer)
+	distribution, err := builder.Create(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encrypted, err := groups.NewGroupCipher(builder, name, sender).Encrypt(ctx, padMessage([]byte("fixture")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := waBinary.Node{Tag: "enc", Attrs: waBinary.Attrs{"v": "2", "type": "skmsg"}, Content: encrypted.SignedSerialize()}
+	cli := NewClient(&store.Device{SenderKeys: &groupTestStore{}}, waLog.Noop)
+	info := types.MessageInfo{MessageSource: types.MessageSource{Chat: chat, Sender: from, IsGroup: true}, ID: "fixture-id", StanzaTag: "message"}
+	var got *events.UndecryptableMessage
+	cli.AddEventHandlerWithSuccessStatus(func(evt any) bool {
+		got, _ = evt.(*events.UndecryptableMessage)
+		return false // stop before any transport operation
+	})
+	cli.decryptMessages(ctx, &info, &waBinary.Node{Tag: "message", Content: []waBinary.Node{child}})
+	if got == nil || !got.IsUnavailable {
+		t.Fatal("expected missing distribution")
+	}
+	encoded, err := json.Marshal(got)
+	if err != nil || strings.Contains(string(encoded), "MissingGroupSenderKey") {
+		t.Fatal("private diagnosis leaked")
+	}
+	if !got.MissingGroupSenderKey {
+		t.Fatal("missing typed group cause")
+	}
+	cli.handleSenderKeyDistributionMessage(ctx, chat, from, distribution.Serialize())
+	plain, _, err := cli.decryptGroupMsg(ctx, &child, from, chat, time.Time{})
+	if err != nil || string(plain) != "fixture" {
+		t.Fatalf("retry after distribution failed: %v", err)
+	}
+}
+
+func TestGroupKeyClassification(t *testing.T) {
+	for _, tc := range []struct {
+		server, kind string
+		err          error
+		want         bool
+	}{
+		{types.GroupServer, "skmsg", signalerror.ErrNoSenderKeyForUser, true},
+		{types.GroupServer, "skmsg", signalerror.ErrNoSenderKeyStateForID, true},
+		{types.BroadcastServer, "skmsg", signalerror.ErrNoSenderKeyForUser, false},
+		{types.DefaultUserServer, "skmsg", signalerror.ErrNoSenderKeyForUser, false},
+		{types.GroupServer, "pkmsg", signalerror.ErrNoSenderKeyForUser, false},
+		{types.GroupServer, "skmsg", errors.New(signalerror.ErrNoSenderKeyForUser.Error()), false},
+		{types.GroupServer, "skmsg", signalerror.ErrOldCounter, false},
+	} {
+		info := types.MessageInfo{MessageSource: types.MessageSource{Chat: types.NewJID("123", tc.server), IsGroup: true}}
+		if missingGroupSenderKey(&info, tc.kind, fmt.Errorf("wrapped: %w", tc.err)) != tc.want {
+			t.Errorf("unexpected classification for %s %s %v", tc.server, tc.kind, tc.err)
+		}
+	}
+}

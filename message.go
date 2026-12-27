@@ -356,6 +356,11 @@ func (cli *Client) migrateSessionStore(ctx context.Context, pn, lid types.JID) {
 	}
 }
 
+func missingGroupSenderKey(info *types.MessageInfo, encType string, err error) bool {
+	return encType == "skmsg" && info.IsGroup && info.Chat.Server == types.GroupServer &&
+		(errors.Is(err, signalerror.ErrNoSenderKeyForUser) || errors.Is(err, signalerror.ErrNoSenderKeyStateForID))
+}
+
 func (cli *Client) decryptMessages(ctx context.Context, info *types.MessageInfo, node *waBinary.Node) {
 	defer func() {
 		if err := recover(); err != nil {
@@ -477,9 +482,10 @@ func (cli *Client) decryptMessages(ctx context.Context, info *types.MessageInfo,
 				decryptFail = metaNode.AttrGetter().OptionalString("decrypt-fail")
 			}
 			evt := &events.UndecryptableMessage{
-				Info:            *info,
-				IsUnavailable:   isUnavailable,
-				DecryptFailMode: events.DecryptFailMode(decryptFail),
+				Info:                  *info,
+				MissingGroupSenderKey: missingGroupSenderKey(info, encType, err),
+				IsUnavailable:         isUnavailable,
+				DecryptFailMode:       events.DecryptFailMode(decryptFail),
 			}
 			handlerFailed := cli.dispatchEvent(evt)
 			if handlerFailed {

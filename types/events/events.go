@@ -309,6 +309,10 @@ const (
 type UndecryptableMessage struct {
 	Info types.MessageInfo
 
+	// MissingGroupSenderKey identifies a missing group sender key or key state.
+	// This local hint does not alter IsUnavailable or the native retry receipt.
+	MissingGroupSenderKey bool `json:"-"`
+
 	// IsUnavailable is true if the recipient device didn't send a ciphertext to this device at all
 	// (as opposed to sending a ciphertext, but the ciphertext not being decryptable).
 	IsUnavailable bool
