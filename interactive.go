@@ -20,6 +20,22 @@ import (
 func interactivePayload(msg *waE2E.Message) *waE2E.Message {
 	for depth := 0; msg != nil && depth < 32; depth++ {
 		switch {
+		case msg.DeviceSentMessage != nil:
+			msg = msg.DeviceSentMessage.Message
+		case msg.BotInvokeMessage != nil:
+			msg = msg.BotInvokeMessage.Message
+		case msg.SpoilerMessage != nil:
+			msg = msg.SpoilerMessage.Message
+		case msg.BotForwardedMessage != nil:
+			msg = msg.BotForwardedMessage.Message
+		case msg.GroupMentionedMessage != nil:
+			msg = msg.GroupMentionedMessage.Message
+		case msg.AudioStickerMessage != nil:
+			msg = msg.AudioStickerMessage.Message
+		case msg.LottieStickerMessage != nil:
+			msg = msg.LottieStickerMessage.Message
+		case msg.EditedMessage != nil:
+			msg = msg.EditedMessage.Message
 		case msg.DocumentWithCaptionMessage != nil:
 			msg = msg.DocumentWithCaptionMessage.Message
 		case msg.ViewOnceMessage != nil:

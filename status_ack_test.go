@@ -63,7 +63,7 @@ func TestStatusNodeIsAcknowledgedWithoutBecomingAChat(t *testing.T) {
 		t.Fatalf("user status became %d message events", len(got))
 	}
 
-	cli.handleUnencryptedMessage(ctx, &waBinary.Node{
+	cli.nodeHandlers["status"](ctx, &waBinary.Node{
 		Tag: "status",
 		Attrs: waBinary.Attrs{
 			"from": types.NewJID("120363000000000001", types.NewsletterServer),
@@ -76,7 +76,18 @@ func TestStatusNodeIsAcknowledgedWithoutBecomingAChat(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("newsletter status events = %d, want 1", len(got))
 	}
-	if !got[0].Info.IsNewsletterStatus {
+	if !got[0].Info.IsNewsletterStatus || got[0].Info.StanzaTag != "status" {
 		t.Fatal("newsletter status was not marked")
+	}
+	cli.nodeHandlers["message"](ctx, &waBinary.Node{
+		Tag: "message",
+		Attrs: waBinary.Attrs{
+			"from": types.NewJID("120363000000000001", types.NewsletterServer),
+			"id":   "NEWS2", "type": "text", "t": "1700000001",
+		},
+		Content: []waBinary.Node{{Tag: "plaintext", Content: []byte{}}},
+	})
+	if len(got) != 2 || got[1].Info.IsNewsletterStatus || got[1].Info.StanzaTag != "message" {
+		t.Fatal("ordinary newsletter message classified as status")
 	}
 }

@@ -1,7 +1,7 @@
 # Evolution Go interactive compatibility patch
 
-Base: `54038813c47f3f351eb6fcaafab0e1b99d676850` from tulir/whatsmeow,
-matching Evolution Go 0.7.3 (reviewed 2026-11-17).
+Base: `64f7de68a738bd9960b30bad8072fb460454f478` from tulir/whatsmeow,
+integrated for Evolution Go 0.7.3-cesar.15 (2026-12-27).
 This fork preserves interactive node construction and status ACK regressions.
 References: tulir/whatsmeow #1235 (felps-dev), #1221 (gsdev-br), #1146 (TobyG74).
 The original MPL-2.0 license and copyright notices remain applicable.
@@ -30,10 +30,20 @@ tests and retire this patch only after equivalent behavior and device validation
 Production used `0a13d3117a80f33e1325e967e0a4cae800bc09f2` on the previous
 base. Official commit `a2381054887e16d22428430fdc4d2b027a7f29a7` already
 provides the same handler, ACK for non-newsletter status and newsletter marker.
-The merged client/message implementation equals the official base; no duplicate
-handler is added. `status_ack_test.go` preserves production's regression and
+Since upstream `06b1c29`, encrypted statuses use the common message handler.
+Keep that path for payloads. A metadata-only personal status still gets an
+ACK. Newsletter statuses retain IsNewsletterStatus alongside StanzaTag.
+Evolution Go filters personal status events before publishing chat webhooks.
+`status_ack_test.go` preserves the regression and
 also verifies the ACK attempt via the disconnected transport error. It covers
 media/text status without chat events and newsletter delivery with the marker.
+
+## Notification and interactive regressions
+
+Only a standalone empty pq_count server marker uses a debug diagnostic.
+Keep regular counts and malformed markers on the normal validation path.
+The interactive helpers follow the additional message wrappers supported by
+the new base while retaining the depth limit and read-only traversal.
 
 Validation uses Go 1.26.10 Linux, GOTOOLCHAIN=local, build/vet/test/race.
 No WhatsApp connection, real message, production database or deployment is used.

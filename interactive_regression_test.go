@@ -12,6 +12,30 @@ import (
 
 func TestWrappedListPreservesSelectionContract(t *testing.T) {
 	wrappers := map[string]func(*waE2E.Message) *waE2E.Message{
+		"DeviceSent": func(m *waE2E.Message) *waE2E.Message {
+			return &waE2E.Message{DeviceSentMessage: &waE2E.DeviceSentMessage{Message: m}}
+		},
+		"BotInvoke": func(m *waE2E.Message) *waE2E.Message {
+			return &waE2E.Message{BotInvokeMessage: &waE2E.FutureProofMessage{Message: m}}
+		},
+		"Spoiler": func(m *waE2E.Message) *waE2E.Message {
+			return &waE2E.Message{SpoilerMessage: &waE2E.FutureProofMessage{Message: m}}
+		},
+		"BotForwarded": func(m *waE2E.Message) *waE2E.Message {
+			return &waE2E.Message{BotForwardedMessage: &waE2E.FutureProofMessage{Message: m}}
+		},
+		"GroupMentioned": func(m *waE2E.Message) *waE2E.Message {
+			return &waE2E.Message{GroupMentionedMessage: &waE2E.FutureProofMessage{Message: m}}
+		},
+		"AudioSticker": func(m *waE2E.Message) *waE2E.Message {
+			return &waE2E.Message{AudioStickerMessage: &waE2E.FutureProofMessage{Message: m}}
+		},
+		"LottieSticker": func(m *waE2E.Message) *waE2E.Message {
+			return &waE2E.Message{LottieStickerMessage: &waE2E.FutureProofMessage{Message: m}}
+		},
+		"Edited": func(m *waE2E.Message) *waE2E.Message {
+			return &waE2E.Message{EditedMessage: &waE2E.FutureProofMessage{Message: m}}
+		},
 		"direct": func(m *waE2E.Message) *waE2E.Message { return m },
 		"document": func(m *waE2E.Message) *waE2E.Message {
 			return &waE2E.Message{DocumentWithCaptionMessage: &waE2E.FutureProofMessage{Message: m}}
