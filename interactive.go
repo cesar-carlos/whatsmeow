@@ -6,11 +6,13 @@ package whatsmeow
 
 import (
 	"encoding/hex"
-	"go.mau.fi/util/random"
-	waBinary "go.mau.fi/whatsmeow/binary"
-	"go.mau.fi/whatsmeow/proto/waE2E"
 	"strconv"
 	"time"
+
+	"go.mau.fi/util/random"
+
+	waBinary "go.mau.fi/whatsmeow/binary"
+	"go.mau.fi/whatsmeow/proto/waE2E"
 )
 
 // interactivePayload bounds traversal of malformed or cyclic wrappers. It does
