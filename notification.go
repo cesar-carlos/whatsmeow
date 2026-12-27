@@ -23,9 +23,24 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 )
 
+// A standalone <pq_count/> marker carries no regular prekey count.
+// Keep mixed notifications on the normal count validation path.
+func isEmptyPQCountNotification(node *waBinary.Node) bool {
+	children := node.GetChildren()
+	if len(children) != 1 || children[0].Tag != "pq_count" || len(children[0].Attrs) != 0 {
+		return false
+	}
+	nested, ok := children[0].Content.([]waBinary.Node)
+	return children[0].Content == nil || (ok && len(nested) == 0)
+}
+
 func (cli *Client) handleEncryptNotification(ctx context.Context, node *waBinary.Node) {
 	from := node.AttrGetter().JID("from")
 	if from == types.ServerJID {
+		if isEmptyPQCountNotification(node) {
+			cli.Log.Debugf("Received standalone pq_count notification")
+			return
+		}
 		count := node.GetChildByTag("count")
 		ag := count.AttrGetter()
 		otksLeft := ag.Int("value")
