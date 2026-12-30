@@ -75,6 +75,26 @@ func (cli *Client) handleEncryptedMessage(ctx context.Context, node *waBinary.No
 	}
 }
 
+func normalizeHostedSender(sender types.JID) types.JID {
+	switch sender.Server {
+	case types.HostedServer:
+		sender.Server = types.DefaultUserServer
+	case types.HostedLIDServer:
+		sender.Server = types.HiddenUserServer
+	}
+	return sender
+}
+
+// Direct messages expose a normalized sender, but hosted devices have their own
+// session address. Only restore the exact device that produced this sender.
+func sessionSender(sender types.JID, node *waBinary.Node) types.JID {
+	from := node.AttrGetter().OptionalJIDOrEmpty("from")
+	if from.User != "" && from.Server != sender.Server && normalizeHostedSender(from) == sender {
+		return from
+	}
+	return sender
+}
+
 func (cli *Client) parseMessageSource(node *waBinary.Node, requireParticipant bool) (source types.MessageSource, err error) {
 	clientID := cli.getOwnID()
 	clientLID := cli.getOwnLID()
@@ -131,11 +151,7 @@ func (cli *Client) parseMessageSource(node *waBinary.Node, requireParticipant bo
 		source.Sender = from
 		// TODO IsFromMe?
 	} else if from.User == clientID.User || from.User == clientLID.User {
-		if from.Server == types.HostedServer {
-			from.Server = types.DefaultUserServer
-		} else if from.Server == types.HostedLIDServer {
-			from.Server = types.HiddenUserServer
-		}
+		from = normalizeHostedSender(from)
 		source.IsFromMe = true
 		source.Sender = from
 		recipient := ag.OptionalJID("recipient")
@@ -160,11 +176,7 @@ func (cli *Client) parseMessageSource(node *waBinary.Node, requireParticipant bo
 			source.Chat = from
 		}
 	} else {
-		if from.Server == types.HostedServer {
-			from.Server = types.DefaultUserServer
-		} else if from.Server == types.HostedLIDServer {
-			from.Server = types.HiddenUserServer
-		}
+		from = normalizeHostedSender(from)
 		source.Chat = from.ToNonAD()
 		source.Sender = from
 		if source.Sender.Server == types.HiddenUserServer || source.Chat.Server == types.HostedLIDServer {
@@ -389,8 +401,8 @@ func (cli *Client) decryptMessages(ctx context.Context, info *types.MessageInfo,
 	children := node.GetChildren()
 	cli.Log.Debugf("Decrypting message from %s", info.SourceString())
 	containsDirectMsg := false
-	senderEncryptionJID := info.Sender
-	if info.Sender.Server == types.DefaultUserServer && !info.Sender.IsBot() {
+	senderEncryptionJID := sessionSender(info.Sender, node)
+	if senderEncryptionJID.Server == types.DefaultUserServer && !info.Sender.IsBot() {
 		if info.SenderAlt.Server == types.HiddenUserServer {
 			senderEncryptionJID = info.SenderAlt
 			cli.migrateSessionStore(ctx, info.Sender, info.SenderAlt)
