@@ -67,3 +67,21 @@ When syncing upstream, retire this adaptation only after equivalent behavior
 passes these tests. Preserve the interactive, status ACK, pq_count,
 [identity recovery](identity_retry_test.go) and [group key](group_sender_key_test.go)
 regressions.
+
+## Per-client session outcomes (Evolution Go F-047)
+
+Based on fork `618a520a14cb` with upstream `64f7de68a738` and libsignal v0.2.3.
+An opted-in client logger implements [SessionDecryptionLogger](session_diagnostics.go).
+The observer lives for one incoming direct encrypted element, including those
+carried in a status or group. It delegates storage unchanged and observes the
+promotion of a previously archived state by reference. A new session alone
+does not count. Report recovery only after transaction and padding checks.
+An outcome describes one decryption, never delivery or loss. The callback
+contains fixed classifications only. No change to identity checks, group
+keys, retry policy, ACKs, events or clients using a standard logger.
+
+Run `go test -race -run '^TestSessionDiagnostics' .` and the full checks above.
+[Offline tests](session_diagnostics_test.go) exercise delayed messages between
+synthetic peers, a failed commit, scope classification and unrelated errors.
+Review the state promotion contract on libsignal upgrades. Replace this adapter
+when upstream supplies equivalent per-client outcomes and these tests pass.
