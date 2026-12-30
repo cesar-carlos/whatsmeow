@@ -25,6 +25,7 @@ import (
 	"go.mau.fi/libsignal/session"
 	"go.mau.fi/libsignal/signalerror"
 	"go.mau.fi/libsignal/state/record"
+	signalStore "go.mau.fi/libsignal/state/store"
 	"go.mau.fi/util/random"
 	"google.golang.org/protobuf/proto"
 
@@ -430,8 +431,17 @@ func (cli *Client) decryptMessages(ctx context.Context, info *types.MessageInfo,
 		var decrypted []byte
 		var ciphertextHash *[32]byte
 		var err error
+		var reported bool
 		if encType == "pkmsg" || encType == "msg" {
-			decrypted, ciphertextHash, err = cli.decryptDM(ctx, &child, senderEncryptionJID, encType == "pkmsg", info.Timestamp)
+			log, observe := cli.Log.(SessionDecryptionLogger)
+			var observation *observedSessionStore
+			if observe {
+				observation = &observedSessionStore{}
+			}
+			decrypted, ciphertextHash, err = cli.decryptObservedDM(ctx, &child, senderEncryptionJID, encType == "pkmsg", info.Timestamp, observation)
+			if observe {
+				reported = observation.report(log, info, err)
+			}
 			containsDirectMsg = true
 		} else if info.IsGroup && encType == "skmsg" {
 			decrypted, ciphertextHash, err = cli.decryptGroupMsg(ctx, &child, senderEncryptionJID, info.Chat, info.Timestamp)
@@ -483,7 +493,9 @@ func (cli *Client) decryptMessages(ctx context.Context, info *types.MessageInfo,
 			})
 			return
 		} else if err != nil {
-			cli.Log.Warnf("Error decrypting message %s from %s: %v", info.ID, info.SourceString(), err)
+			if !reported {
+				cli.Log.Warnf("Error decrypting message %s from %s: %v", info.ID, info.SourceString(), err)
+			}
 			if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, ErrEventBufferDB) {
 				return
 			}
@@ -664,16 +676,25 @@ func (sessionlessSignalStore) StoreSession(_ context.Context, _ *protocol.Signal
 }
 
 func (cli *Client) decryptDM(ctx context.Context, child *waBinary.Node, from types.JID, isPreKey bool, serverTS time.Time) ([]byte, *[32]byte, error) {
+	return cli.decryptObservedDM(ctx, child, from, isPreKey, serverTS, nil)
+}
+
+func (cli *Client) decryptObservedDM(ctx context.Context, child *waBinary.Node, from types.JID, isPreKey bool, serverTS time.Time, observation *observedSessionStore) ([]byte, *[32]byte, error) {
 	content, ok := child.Content.([]byte)
 	if !ok {
 		return nil, nil, fmt.Errorf("message content is not a byte slice")
 	}
 
-	builder := session.NewBuilderFromSignal(cli.Store, from.SignalAddress(), pbSerializer)
+	var device signalStore.SignalProtocol = cli.Store
 	if isPreKey && child.AttrGetter().OptionalString("state") == "false" {
 		cli.Log.Debugf("Not storing session from stateless prekey message from %s", from)
-		builder = session.NewBuilderFromSignal(sessionlessSignalStore{cli.Store}, from.SignalAddress(), pbSerializer)
+		device = sessionlessSignalStore{cli.Store}
 	}
+	if observation != nil {
+		observation.SignalProtocol = device
+		device = observation
+	}
+	builder := session.NewBuilderFromSignal(device, from.SignalAddress(), pbSerializer)
 	cipher := session.NewCipher(builder, from.SignalAddress())
 	var plaintext []byte
 	var ciphertextHash [32]byte
