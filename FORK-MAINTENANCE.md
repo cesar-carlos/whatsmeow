@@ -47,3 +47,23 @@ the new base while retaining the depth limit and read-only traversal.
 
 Validation uses Go 1.26.10 Linux, GOTOOLCHAIN=local, build/vet/test/race.
 No WhatsApp connection, real message, production database or deployment is used.
+
+## Hosted device sessions (Evolution Go F-045)
+
+Based on [Adrien Didot's upstream proposal #1307](https://github.com/tulir/whatsmeow/pull/1307)
+at [9ec0db9](https://github.com/tulir/whatsmeow/commit/9ec0db927e9cc5f6dee57b51f5fd2044ccbc9164),
+adapted on top of fork revision `85b63fa3e82e` on 2026-12-30.
+The public sender stays normalized. Direct messages and retry receipts use
+the original `@hosted` or `@hosted.lid` device for session lookup, prekeys,
+encryption and decryption only when it normalizes to that same sender.
+A single prekey response for another address must still fail. Keep ordinary
+phone-to-LID migration, group participants, callbacks and retry limits intact.
+
+Run `go test -race -run '^TestHosted' .` and the full checks above.
+[Offline regressions](hosted_session_test.go) use synthetic peers, an in-memory
+store and a disconnected client. They verify address selection and event
+delivery inside the client. Device delivery still requires separate validation.
+When syncing upstream, retire this adaptation only after equivalent behavior
+passes these tests. Preserve the interactive, status ACK, pq_count,
+[identity recovery](identity_retry_test.go) and [group key](group_sender_key_test.go)
+regressions.
