@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"go.mau.fi/libsignal/groups"
@@ -71,6 +72,33 @@ func TestMissingGroupSenderKey(t *testing.T) {
 	}
 	recorder.check(t, "missing_sender_key", "handler_failed", 0, false)
 	cli.RemoveEventHandlers()
+	// An ignored group still reaches the event handler and gets an ACK.
+	// Neither ACK mode should consume the first retry or require a prekey.
+	for _, syncAck := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			ack := &statusAckLogger{Logger: waLog.Noop}
+			log := &groupRetryRecorder{Logger: ack}
+			ignored := NewClient(&store.Device{SenderKeys: &groupTestStore{}}, log)
+			ignored.SynchronousAck = syncAck
+			ignored.SkipGroupKeyRetry = func() bool { return true }
+			var dispatched bool
+			ignored.AddEventHandler(func(evt any) {
+				e, ok := evt.(*events.UndecryptableMessage)
+				dispatched = ok && e.MissingGroupSenderKey
+			})
+			node := &waBinary.Node{Tag: "message", Attrs: waBinary.Attrs{"id": info.ID, "from": chat}, Content: []waBinary.Node{child}}
+			ignored.decryptMessages(t.Context(), &info, node)
+			synctest.Wait()
+			log.check(t, "missing_sender_key", "skipped", 0, false)
+			if !dispatched || len(ignored.messageRetries) != 0 {
+				t.Fatal("skipping group retry changed event dispatch or consumed retry budget")
+			}
+			want := "Failed to send acknowledgement for message " + info.ID + ": " + ErrNotConnected.Error()
+			if strings.Count(strings.Join(ack.warnings, "\n"), want) != 1 {
+				t.Fatal("missing ACK attempt for ignored group")
+			}
+		})
+	}
 	cli.SynchronousAck = true
 	cli.decryptMessages(ctx, &info, &waBinary.Node{Tag: "message", Attrs: waBinary.Attrs{"id": info.ID, "from": chat}, Content: []waBinary.Node{child}})
 	recorder.check(t, "missing_sender_key", "send_failed", 1, true)

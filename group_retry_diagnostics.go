@@ -8,7 +8,7 @@ import (
 
 // GroupRetryLogger observes native receipts for incoming group key failures.
 // submitted means the local send succeeded, without implying peer delivery.
-// Attempt is 0 before counting, 1..4 for requests and 5 for the limit.
+// Attempt is 0 before counting (including skipped), 1..4 for requests and 5 for the limit.
 // Implementations must be concurrency safe and must not block the ACK path.
 type GroupRetryLogger interface {
 	LogGroupRetry(cause, result string, attempt int, prekeyFailed bool)
