@@ -50,7 +50,8 @@ func TestMissingGroupSenderKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	child := waBinary.Node{Tag: "enc", Attrs: waBinary.Attrs{"v": "2", "type": "skmsg"}, Content: encrypted.SignedSerialize()}
-	cli := NewClient(&store.Device{SenderKeys: &groupTestStore{}}, waLog.Noop)
+	recorder := &groupRetryRecorder{Logger: waLog.Noop}
+	cli := NewClient(&store.Device{SenderKeys: &groupTestStore{}, PreKeys: &store.NoopStore{Error: errors.New("offline")}}, recorder)
 	info := types.MessageInfo{MessageSource: types.MessageSource{Chat: chat, Sender: from, IsGroup: true}, ID: "fixture-id", StanzaTag: "message"}
 	var got *events.UndecryptableMessage
 	cli.AddEventHandlerWithSuccessStatus(func(evt any) bool {
@@ -68,6 +69,11 @@ func TestMissingGroupSenderKey(t *testing.T) {
 	if !got.MissingGroupSenderKey {
 		t.Fatal("missing typed group cause")
 	}
+	recorder.check(t, "missing_sender_key", "handler_failed", 0, false)
+	cli.RemoveEventHandlers()
+	cli.SynchronousAck = true
+	cli.decryptMessages(ctx, &info, &waBinary.Node{Tag: "message", Attrs: waBinary.Attrs{"id": info.ID, "from": chat}, Content: []waBinary.Node{child}})
+	recorder.check(t, "missing_sender_key", "send_failed", 1, true)
 	cli.handleSenderKeyDistributionMessage(ctx, chat, from, distribution.Serialize())
 	plain, _, err := cli.decryptGroupMsg(ctx, &child, from, chat, time.Time{})
 	if err != nil || string(plain) != "fixture" {
@@ -90,7 +96,7 @@ func TestGroupKeyClassification(t *testing.T) {
 		{types.GroupServer, "skmsg", signalerror.ErrOldCounter, false},
 	} {
 		info := types.MessageInfo{MessageSource: types.MessageSource{Chat: types.NewJID("123", tc.server), IsGroup: true}}
-		if missingGroupSenderKey(&info, tc.kind, fmt.Errorf("wrapped: %w", tc.err)) != tc.want {
+		if (groupKeyFailure(&info, tc.kind, fmt.Errorf("wrapped: %w", tc.err)) != "") != tc.want {
 			t.Errorf("unexpected classification for %s %s %v", tc.server, tc.kind, tc.err)
 		}
 	}

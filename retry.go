@@ -485,6 +485,11 @@ func (cli *Client) clearDelayedMessageRequests() {
 
 // sendRetryReceipt sends a retry receipt for an incoming message.
 func (cli *Client) sendRetryReceipt(ctx context.Context, node *waBinary.Node, info *types.MessageInfo, forceIncludeIdentity bool) {
+	newRetryReceiptSender(cli, "").send(ctx, node, info, forceIncludeIdentity)
+}
+
+func (r retryReceiptSender) send(ctx context.Context, node *waBinary.Node, info *types.MessageInfo, forceIncludeIdentity bool) {
+	cli := r.client
 	id, _ := node.Attrs["id"].(string)
 	children := node.GetChildren()
 	var retryCountInMsg int
@@ -501,8 +506,11 @@ func (cli *Client) sendRetryReceipt(ctx context.Context, node *waBinary.Node, in
 		cli.messageRetries[id] = retryCount
 	}
 	cli.messageRetriesLock.Unlock()
+	r.attempt = retryCount
 	if retryCount >= 5 {
-		cli.Log.Warnf("Not sending any more retry receipts for %s", id)
+		if !r.report("limit") {
+			cli.Log.Warnf("Not sending any more retry receipts for %s", id)
+		}
 		return
 	}
 	if retryCount == 1 {
@@ -535,9 +543,14 @@ func (cli *Client) sendRetryReceipt(ctx context.Context, node *waBinary.Node, in
 	}
 	if retryCount > 1 || forceIncludeIdentity {
 		if key, err := cli.Store.PreKeys.GenOnePreKey(ctx); err != nil {
-			cli.Log.Errorf("Failed to get prekey for retry receipt: %v", err)
+			r.prekeyFailed = true
+			if r.observer == nil {
+				cli.Log.Errorf("Failed to get prekey for retry receipt: %v", err)
+			}
 		} else if deviceIdentity, err := proto.Marshal(cli.Store.Account); err != nil {
-			cli.Log.Errorf("Failed to marshal account info: %v", err)
+			if !r.report("identity_failed") {
+				cli.Log.Errorf("Failed to marshal account info: %v", err)
+			}
 			return
 		} else {
 			payload.Content = append(payload.GetChildren(), waBinary.Node{
@@ -552,8 +565,11 @@ func (cli *Client) sendRetryReceipt(ctx context.Context, node *waBinary.Node, in
 			})
 		}
 	}
-	err := cli.sendNode(ctx, payload)
-	if err != nil {
-		cli.Log.Errorf("Failed to send retry receipt for %s: %v", id, err)
+	if err := r.sendNode(ctx, payload); err != nil {
+		if !r.report("send_failed") {
+			cli.Log.Errorf("Failed to send retry receipt for %s: %v", id, err)
+		}
+	} else {
+		r.report("submitted")
 	}
 }

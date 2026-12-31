@@ -369,9 +369,16 @@ func (cli *Client) migrateSessionStore(ctx context.Context, pn, lid types.JID) {
 	}
 }
 
-func missingGroupSenderKey(info *types.MessageInfo, encType string, err error) bool {
-	return encType == "skmsg" && info.IsGroup && info.Chat.Server == types.GroupServer &&
-		(errors.Is(err, signalerror.ErrNoSenderKeyForUser) || errors.Is(err, signalerror.ErrNoSenderKeyStateForID))
+func groupKeyFailure(info *types.MessageInfo, encType string, err error) string {
+	if encType == "skmsg" && info.IsGroup && info.Chat.Server == types.GroupServer {
+		switch {
+		case errors.Is(err, signalerror.ErrNoSenderKeyForUser):
+			return "missing_sender_key"
+		case errors.Is(err, signalerror.ErrNoSenderKeyStateForID):
+			return "missing_key_state"
+		}
+	}
+	return ""
 }
 
 func (cli *Client) decryptMessages(ctx context.Context, info *types.MessageInfo, node *waBinary.Node) {
@@ -505,15 +512,19 @@ func (cli *Client) decryptMessages(ctx context.Context, info *types.MessageInfo,
 				metaNode := node.GetChildByTag("meta")
 				decryptFail = metaNode.AttrGetter().OptionalString("decrypt-fail")
 			}
+			cause := groupKeyFailure(info, encType, err)
+			retry := newRetryReceiptSender(cli, cause)
 			evt := &events.UndecryptableMessage{
 				Info:                  *info,
-				MissingGroupSenderKey: missingGroupSenderKey(info, encType, err),
+				MissingGroupSenderKey: cause != "",
 				IsUnavailable:         isUnavailable,
 				DecryptFailMode:       events.DecryptFailMode(decryptFail),
 			}
 			handlerFailed := cli.dispatchEvent(evt)
 			if handlerFailed {
-				cli.Log.Warnf("Handler for undecryptable message %s failed", info.ID)
+				if !retry.report("handler_failed") {
+					cli.Log.Warnf("Handler for undecryptable message %s failed", info.ID)
+				}
 				return
 			}
 			if encType == "msmsg" {
@@ -521,11 +532,11 @@ func (cli *Client) decryptMessages(ctx context.Context, info *types.MessageInfo,
 					cli.sendAck(ctx, node, NackMissingMessageSecret)
 				})
 			} else if cli.SynchronousAck {
-				cli.sendRetryReceipt(ctx, node, info, isUnavailable)
+				retry.send(ctx, node, info, isUnavailable)
 				// TODO this probably isn't supposed to ack
 				cli.sendAck(ctx, node, 0)
 			} else {
-				go cli.sendRetryReceipt(context.WithoutCancel(ctx), node, info, isUnavailable)
+				go retry.send(context.WithoutCancel(ctx), node, info, isUnavailable)
 				go cli.sendAck(ctx, node, 0)
 			}
 			return
