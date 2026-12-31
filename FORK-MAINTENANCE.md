@@ -108,3 +108,22 @@ cover sequential progress, write failure, rejected patches, gaps and snapshots.
 Run the complete build, vet, test and race checks above. These local tests do
 not demonstrate live device delivery. Retire each hook when upstream offers
 equivalent per-client diagnostics with the same regression coverage.
+
+## Group retry receipts (Evolution Go F-041)
+
+Reviewed 2026-12-31 against fork `ab8d8d31cb9f` and upstream `64f7de68a738`.
+An optional [GroupRetryLogger](group_retry_diagnostics.go) distinguishes
+`missing_sender_key` from `missing_key_state` on incoming group skmsg failures.
+The observer receives fixed categories, a bounded attempt and a prekey failure
+flag. It receives no addresses, payloads, keys, errors or message identifiers.
+The outcomes are `handler_failed`, `limit`, `identity_failed`, `send_failed`
+and `submitted`. A local submission cannot confirm a readable response.
+Prekey lookup can fail while the existing receipt still goes out.
+Keep the retry budget, ACK order, phone policy and event JSON unchanged.
+Other errors and clients without the observer retain their original logging.
+
+Run `go test -race -run 'TestGroupRetry|TestMissingGroupSenderKey|TestGroupKeyClassification' .`
+and the full checks above. [Receipt tests](group_retry_diagnostics_test.go)
+use a fake transport. [Group tests](group_sender_key_test.go) also exercise
+the handler and disconnected client. Retire the hook once equivalent typed
+per-client outcomes and these regressions are covered upstream.
