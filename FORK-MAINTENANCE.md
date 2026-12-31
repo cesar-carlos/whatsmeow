@@ -85,3 +85,26 @@ Run `go test -race -run '^TestSessionDiagnostics' .` and the full checks above.
 synthetic peers, a failed commit, scope classification and unrelated errors.
 Review the state promotion contract on libsignal upgrades. Replace this adapter
 when upstream supplies equivalent per-client outcomes and these tests pass.
+
+## Newsletter diagnostics and AppState progress (Evolution Go F-048, F-049)
+
+Based on fork `693b29f5d2ff` and upstream `64f7de68a738`, reviewed 2026-12-31.
+[NewsletterIssueLogger](newsletter_diagnostics.go) reports missing, nested,
+unexpected and malformed plaintext without exposing channel IDs or bodies.
+Only missing content on a message explicitly marked as a revocation is
+expected. Keep the ACK and existing dispatch of byte slices, including empty
+slices. Never infer deletion from absence or manufacture a message.
+[Offline tests](newsletter_diagnostics_test.go) cover both stanza types.
+
+[ProgressLogger](appstate/progress.go) is optional. The AppState sublogger
+takes precedence over the root logger. [Inheritance tests](appstate_logger_test.go)
+cover both paths and the default logger. A stored patch or snapshot is reported
+after the final storage call. On a partial batch failure the version is the
+last completed checkpoint. A valid
+patch with a tolerated LTHash mismatch is distinct from a rejected patch.
+Keep upstream verification, retries, rate limits and recovery policy intact.
+Do not call sync APIs from this callback. [Tests](appstate/progress_test.go)
+cover sequential progress, write failure, rejected patches, gaps and snapshots.
+Run the complete build, vet, test and race checks above. These local tests do
+not demonstrate live device delivery. Retire each hook when upstream offers
+equivalent per-client diagnostics with the same regression coverage.

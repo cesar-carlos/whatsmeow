@@ -337,14 +337,14 @@ func (cli *Client) handlePlaintextMessage(ctx context.Context, info *types.Messa
 	}
 	plaintextBody, ok := plaintext.Content.([]byte)
 	if !ok {
-		cli.Log.Warnf("Plaintext message from %s doesn't have byte content", info.SourceString())
+		cli.reportNewsletterIssue(info, plaintext.Content, false)
 		return
 	}
 
 	var msg waE2E.Message
 	err := proto.Unmarshal(plaintextBody, &msg)
 	if err != nil {
-		cli.Log.Warnf("Error unmarshaling plaintext message from %s: %v", info.SourceString(), err)
+		cli.reportNewsletterIssue(info, nil, true)
 		return
 	}
 	cli.storeMessageSecret(ctx, info, &msg)
