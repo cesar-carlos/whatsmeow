@@ -248,6 +248,21 @@ type MessengerConfig struct {
 	WebsocketURL string
 }
 
+// A logger embedding waLog.Logger may inherit a Sub method that drops its
+// optional observer. Prefer the module's own observer when it provides one.
+func appStateSubLogger(log waLog.Logger) waLog.Logger {
+	sub := log.Sub("AppState")
+	if observer, ok := log.(appstate.ProgressLogger); ok {
+		if _, own := sub.(appstate.ProgressLogger); !own {
+			return struct {
+				waLog.Logger
+				appstate.ProgressLogger
+			}{sub, observer}
+		}
+	}
+	return sub
+}
+
 // Size of buffer for the channel that all incoming XML nodes go through.
 // In general it shouldn't go past a few buffered messages, but the channel is big to be safe.
 const handlerQueueSize = 2048
@@ -288,7 +303,7 @@ func NewClient(deviceStore *store.Device, log waLog.Logger) *Client {
 		responseWaiters:    make(map[string]chan<- *waBinary.Node),
 		eventHandlers:      make([]wrappedEventHandler, 0, 1),
 		messageRetries:     make(map[string]int),
-		appStateProc:       appstate.NewProcessor(deviceStore, log.Sub("AppState")),
+		appStateProc:       appstate.NewProcessor(deviceStore, appStateSubLogger(log)),
 		socketWait:         make(chan struct{}),
 		expectedDisconnect: exsync.NewEvent(),
 		PreKeysUploaded:    exsync.NewEvent(),

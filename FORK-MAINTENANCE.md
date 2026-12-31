@@ -96,9 +96,11 @@ expected. Keep the ACK and existing dispatch of byte slices, including empty
 slices. Never infer deletion from absence or manufacture a message.
 [Offline tests](newsletter_diagnostics_test.go) cover both stanza types.
 
-[ProgressLogger](appstate/progress.go) is optional on the AppState sublogger.
-A stored patch or snapshot is reported after the final storage call. On a
-partial batch failure the version is the last completed checkpoint. A valid
+[ProgressLogger](appstate/progress.go) is optional. The AppState sublogger
+takes precedence over the root logger. [Inheritance tests](appstate_logger_test.go)
+cover both paths and the default logger. A stored patch or snapshot is reported
+after the final storage call. On a partial batch failure the version is the
+last completed checkpoint. A valid
 patch with a tolerated LTHash mismatch is distinct from a rejected patch.
 Keep upstream verification, retries, rate limits and recovery policy intact.
 Do not call sync APIs from this callback. [Tests](appstate/progress_test.go)
