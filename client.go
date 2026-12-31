@@ -167,6 +167,10 @@ type Client struct {
 	// PreRetryCallback is called before a retry receipt is accepted.
 	// If it returns false, the accepting will be cancelled and the retry receipt will be ignored.
 	PreRetryCallback func(receipt *events.Receipt, id types.MessageID, retryCount int, msg *waE2E.Message) bool
+	// SkipGroupKeyRetry suppresses retry requests for incoming group skmsg
+	// failures caused by a missing sender key or key state. Nil allows retries.
+	// Set before connecting. The callback must be concurrency safe and fast.
+	SkipGroupKeyRetry func() bool
 	// Should whatsmeow store recently sent messages in the database so that retry receipts can be accepted
 	// even if the process is restarted? If false, only the in-memory cache and GetMessageForRetry will be used.
 	UseRetryMessageStore bool

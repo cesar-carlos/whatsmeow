@@ -127,3 +127,18 @@ and the full checks above. [Receipt tests](group_retry_diagnostics_test.go)
 use a fake transport. [Group tests](group_sender_key_test.go) also exercise
 the handler and disconnected client. Retire the hook once equivalent typed
 per-client outcomes and these regressions are covered upstream.
+
+### Ignored groups (Evolution Go F-041)
+
+Reviewed 2026-12-31 against fork `902f580df7fd` and upstream `64f7de68a738`.
+The optional [SkipGroupKeyRetry](client.go) callback runs per client after
+event dispatch, only for the two typed group key failures above. Install
+it before connecting and read live settings safely. Nil or false keeps
+the original behavior. True reports `skipped` with attempt zero before
+counting, scheduling a phone request, generating prekeys or sending the
+[receipt](retry.go). ACKs, key distribution, direct encrypted elements,
+broadcasts and retries of outgoing messages remain independent.
+
+Run the checks above. The offline tests cover both ACK modes, a live policy
+change, retry budgets and unrelated receipts. Retire the hook when upstream
+supports equivalent filtering with the same isolation and ACK guarantees.

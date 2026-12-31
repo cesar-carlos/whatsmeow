@@ -490,6 +490,11 @@ func (cli *Client) sendRetryReceipt(ctx context.Context, node *waBinary.Node, in
 
 func (r retryReceiptSender) send(ctx context.Context, node *waBinary.Node, info *types.MessageInfo, forceIncludeIdentity bool) {
 	cli := r.client
+	// Only groupKeyFailure sets a cause. ACKs and event dispatch are independent.
+	if r.cause != "" && cli.SkipGroupKeyRetry != nil && cli.SkipGroupKeyRetry() {
+		r.report("skipped")
+		return
+	}
 	id, _ := node.Attrs["id"].(string)
 	children := node.GetChildren()
 	var retryCountInMsg int

@@ -54,6 +54,14 @@ func TestGroupRetryReceiptOutcomes(t *testing.T) {
 		}
 		return nil
 	}
+	ignore := true
+	cli.SkipGroupKeyRetry = func() bool { return ignore }
+	r.send(t.Context(), node, info, true)
+	recorder.check(t, "missing_key_state", "skipped", 0, false)
+	if sends != 0 || len(cli.messageRetries) != 0 {
+		t.Fatal("ignored group attempted a send or consumed a retry")
+	}
+	ignore = false
 	for i, result := range []string{"submitted", "submitted", "send_failed", "submitted", "limit", "limit"} {
 		r.send(t.Context(), node, info, false)
 		recorder.check(t, "missing_key_state", result, min(5, i+1), i >= 1 && i < 4)
@@ -65,5 +73,40 @@ func TestGroupRetryReceiptOutcomes(t *testing.T) {
 	cli.sendRetryReceipt(t.Context(), node, info, false)
 	if recorder.calls != 0 || newRetryReceiptSender(NewClient(&store.Device{}, waLog.Noop), cause).observer != nil {
 		t.Fatal("unexpected observer for unclassified failure or default logger")
+	}
+}
+
+func TestGroupRetryPolicyLeavesOtherReceiptsAlone(t *testing.T) {
+	for _, tc := range []struct {
+		server, kind string
+		group        bool
+	}{
+		{types.DefaultUserServer, "msg", false},
+		{types.HiddenUserServer, "pkmsg", false},
+		{types.GroupServer, "pkmsg", true},
+		{types.BroadcastServer, "skmsg", true},
+	} {
+		cli := NewClient(&store.Device{}, waLog.Noop)
+		cli.SynchronousAck = true
+		cli.SkipGroupKeyRetry = func() bool {
+			t.Error("group policy consulted for unrelated receipt")
+			return true
+		}
+		info := &types.MessageInfo{ID: "fixture", MessageSource: types.MessageSource{
+			Chat: types.NewJID("123", tc.server), IsGroup: tc.group,
+		}}
+		node := &waBinary.Node{Tag: "message", Attrs: waBinary.Attrs{"id": info.ID, "from": info.Chat}}
+		r := newRetryReceiptSender(cli, groupKeyFailure(info, tc.kind, signalerror.ErrNoSenderKeyForUser))
+		sent := 0
+		r.sendNode = func(_ context.Context, out waBinary.Node) error {
+			if out.Attrs["type"] == "retry" && out.Attrs["to"] == info.Chat {
+				sent++
+			}
+			return nil
+		}
+		r.send(t.Context(), node, info, false)
+		if sent != 1 {
+			t.Errorf("%s %s sent %d receipts, want one", tc.server, tc.kind, sent)
+		}
 	}
 }
