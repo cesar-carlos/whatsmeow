@@ -82,6 +82,9 @@ func (cli *Client) fetchAppState(ctx context.Context, name appstate.WAPatchName,
 			}
 		}
 		if err != nil {
+			if logger, ok := cli.appStateProc.Log.(appstate.ProgressLogger); ok && ctx.Err() == nil && cli.BackgroundEventCtx.Err() == nil {
+				logger.LogAppStateProgress(name, state.Version, appstate.ProgressFetchFailed)
+			}
 			if fullSync && ctx.Err() == nil && cli.BackgroundEventCtx.Err() == nil {
 				cli.dispatchEvent(&events.AppStateSyncError{Name: name, FullSync: fullSync, Error: err})
 			}
@@ -143,6 +146,9 @@ func (cli *Client) handleAppStateRecovery(
 	if err != nil {
 		cli.Log.Warnf("Failed to parse app state recovery blob for %s: %v", reqID, err)
 		return true
+	}
+	if logger, ok := cli.appStateProc.Log.(appstate.ProgressLogger); ok {
+		logger.LogAppStateProgress(name, version, appstate.ProgressSnapshot)
 	}
 	err = cli.collectEventsToDispatch(ctx, name, mutations, true, eventsToDispatchPtr)
 	if err != nil {

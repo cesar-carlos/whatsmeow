@@ -317,7 +317,7 @@ func (proc *Processor) validatePatch(
 	patch *waServerSync.SyncdPatch,
 	currentState HashState,
 	validateMACs bool,
-) (newState HashState, warn []error, err error) {
+) (newState HashState, warn []error, ltHashMismatch bool, err error) {
 	version := patch.GetVersion().GetVersion()
 	newState = currentState
 	newState.Version = version
@@ -343,7 +343,7 @@ func (proc *Processor) validatePatch(
 	if validateMACs {
 		var keys ExpandedAppStateKeys
 		keys, err = proc.validateSnapshotMAC(ctx, patchName, newState, patch.GetKeyID().GetID(), patch.GetSnapshotMAC())
-		ltHashMismatch := errors.Is(err, ErrMismatchingLTHash)
+		ltHashMismatch = errors.Is(err, ErrMismatchingLTHash)
 		if err != nil && !ltHashMismatch {
 			return
 		}
@@ -358,8 +358,8 @@ func (proc *Processor) validatePatch(
 			err = fmt.Errorf("failed to verify patch v%d with key %X: %w", version, patch.GetKeyID().GetID(), ErrMismatchingPatchMAC)
 			return
 		}
-		if ltHashMismatch {
-			proc.Log.Warnf("Ignoring mismatching LTHash in %s v%d as patch MAC is valid (warnings: %+v)", patchName, version, warn)
+		if _, observed := proc.Log.(ProgressLogger); ltHashMismatch && !observed {
+			proc.Log.Warnf("Ignoring mismatching LTHash in %s v%d as patch MAC is valid (warnings: %d)", patchName, version, len(warn))
 		}
 	}
 	return
@@ -373,6 +373,15 @@ func (proc *Processor) DecodePatches(
 	validateMACs bool,
 ) (newMutations []Mutation, currentState HashState, err error) {
 	currentState = initialState
+	observer, _ := proc.Log.(ProgressLogger)
+	last := initialState.Version
+	if observer != nil && validateMACs {
+		defer func() {
+			if err != nil && ctx.Err() == nil {
+				observer.LogAppStateProgress(list.Name, last, ProgressFailed)
+			}
+		}()
+	}
 	var expectedLength int
 	if list.Snapshot != nil {
 		expectedLength = len(list.Snapshot.GetRecords())
@@ -387,6 +396,10 @@ func (proc *Processor) DecodePatches(
 		if err != nil {
 			return
 		}
+		if observer != nil && validateMACs {
+			last = currentState.Version
+			observer.LogAppStateProgress(list.Name, last, ProgressSnapshot)
+		}
 	}
 
 	for _, patch := range list.Patches {
@@ -394,7 +407,8 @@ func (proc *Processor) DecodePatches(
 		var warn []error
 		var newState HashState
 		var fakeIndexesToRemove map[[32]byte][]byte
-		newState, warn, err = proc.validatePatch(ctx, list.Name, patch, currentState, validateMACs)
+		var mismatch bool
+		newState, warn, mismatch, err = proc.validatePatch(ctx, list.Name, patch, currentState, validateMACs)
 		if err != nil {
 			if len(warn) > 0 {
 				proc.Log.Warnf("Warnings while updating hash for %s: %+v", list.Name, warn)
@@ -413,6 +427,14 @@ func (proc *Processor) DecodePatches(
 		}
 		newMutations = out.Mutations
 		currentState = newState
+		if observer != nil && validateMACs {
+			last = currentState.Version
+			result := ProgressStored
+			if mismatch {
+				result = ProgressMismatch
+			}
+			observer.LogAppStateProgress(list.Name, last, result)
+		}
 	}
 	return
 }
